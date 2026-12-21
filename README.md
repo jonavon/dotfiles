@@ -19,6 +19,30 @@ This repository has a few differences.
 Users should be able to just run the setup script to get started. You accept
 the risk if you don't understand what's happening.
 
+```
+# Start empty dotfiles on this machine
+.dotfiles/setup.sh
+
+# Or use existing dotfiles: a public repository, an optional private one,
+# and the configuration branch for this machine (default: short hostname)
+.dotfiles/setup.sh --remote git@github.com:smurfpapa/dotfiles.git \
+                   --private git@example.com:smurfpapa/dotfiles-private.git \
+                   --branch laptop
+
+# Without a clone
+bash <(curl -fsSL https://raw.githubusercontent.com/jonavon/dotfiles/main/.dotfiles/setup.sh) --remote ...
+```
+
+With remotes, the branch comes from the private remote if it's there,
+otherwise from the public one, otherwise it starts empty. Files in your home
+directory that the branch would overwrite are moved to
+`~/.dotfiles/backup/<branch>-<date>/` first. With `--private`, the branch
+pushes to the private remote by default.
+
+Running the script again on a set-up machine pulls (fast-forward only, if the
+branch has an upstream) and updates the `dotfiles` command and hooks. Add
+`--yes` to skip prompts; `--help` lists the options.
+
 ### Manual steps
 
 To understand the setup script you can follow the guide in this README.
@@ -84,9 +108,6 @@ Use our new `dotfiles` alias to set a local configuration.
 # Set local Git configuration to not show untracked files
 dotfiles config --local status.showUntrackedFiles no
 dotfiles config --local clean.requireForce true
-
-# Set sparse checkout (experimental)
-dotfiles config --local core.sparseCheckout true
 ```
 
 #### 5. Setup your configuration branch
@@ -94,10 +115,10 @@ dotfiles config --local core.sparseCheckout true
 The main branch should not have any personal dotfiles. Dotfiles are yours.
 
 
-##### Change master to main
+##### Name the first branch main
 
 ```
-dotfiles branch -m main
+dotfiles symbolic-ref HEAD refs/heads/main
 ```
 
 ##### Create an empty branch
@@ -114,13 +135,39 @@ dotfiles checkout HEAD -b ${HOME##*/}
 
 #### 6. Ignore sensitive files
 
-Ignore your sensitive resources Ignore sensitive files and directories in
-.cfg/info/exclude
+Ignore sensitive files and directories in `.cfg/info/exclude`. Excluded files
+can't be added by accident: `dotfiles add` refuses them without `-f`. The
+setup script adds a longer list (cloud credentials, tokens, keys, shell
+history).
 
 ```
 echo "/.gnupg" >> $HOME/.cfg/info/exclude
 echo "/.ssh" >> $HOME/.cfg/info/exclude
 ```
+
+#### 7. Keep private branches off public remotes
+
+You can push public branches to a public repository and private branches
+(machine configs, anything personal) to private ones, all from the same
+`~/.cfg`. The setup script installs a `pre-push` hook into `~/.cfg/hooks/`
+that refuses to push anything but allowlisted branches to a public remote.
+This includes `dotfiles push --all` and pushing a private branch under a
+public name.
+
+```
+# Remotes whose URL matches are public (regex; the setup script sets this repo)
+dotfiles config --add dotfiles.publicUrl 'github\.com[:/]smurfpapa/dotfiles(\.git)?$'
+
+# Branches allowed on public remotes (the setup script allows main)
+dotfiles config --add dotfiles.publicBranch main
+```
+
+Everything else is treated as private, including tags and new branches.
+Deleting a branch from a public remote is always allowed. To push past the
+hook once, deliberately, use `dotfiles push --no-verify`.
+
+The hook checks branch names, not content: if you merge a private branch into
+an allowlisted one, its commits go public with it.
 
 ## Usage
 
@@ -141,13 +188,24 @@ dotfiles push
 
 ### Set up on a new machine
 
-If you are past the stage of setting up on a previous machine and you already have a repository just create the same setup here.
+If you already have dotfiles from another machine, let the setup script do it:
 
 ```
-git clone --bare git@github.com:smurfpapa/dotfiles.git $HOME/.cfg
+.dotfiles/setup.sh --remote git@github.com:smurfpapa/dotfiles.git --branch laptop
 ```
 
-Then install the `dotfiles` command as in step 3.
+To do it by hand, note that `git clone --bare` sets up no remote-tracking
+branches, so add a fetch refspec before fetching:
+
+```
+git init --bare $HOME/.cfg
+dotfiles remote add origin git@github.com:smurfpapa/dotfiles.git
+dotfiles config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+dotfiles fetch origin
+```
+
+Then back up what will be replaced (below), check out your branch, and install
+the `dotfiles` command as in step 3.
 
 ### Backup current directory
 
@@ -173,7 +231,7 @@ dotfiles archive --format=tar.gz -o dotfiles.tar.gz --prefix=$(dotfiles rev-pars
 
 ### Pull
 
-When you ready sync your changes, just pull them together.
+When you're ready to sync your changes, just pull them together.
 
 ```
 dotfiles pull
@@ -194,7 +252,7 @@ The `dotfiles` alias is just git so you can get help for any command using
 `git` or the alias
 
 ```
-dotfiles help <comand>
+dotfiles help <command>
 ```
 
 ********
