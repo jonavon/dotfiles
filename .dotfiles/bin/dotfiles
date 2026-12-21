@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# dotfiles: git for the bare repository in $DOTFILES_GIT_DIR (default ~/.cfg),
+# with $HOME as the work tree.
+#
+# Git ignores aliases that share a name with a built-in command, so the
+# guards below can't live in git config. They live here instead.
+set -euo pipefail
+
+git_dir="${DOTFILES_GIT_DIR:-$HOME/.cfg}"
+cfg=(git --git-dir="$git_dir" --work-tree="$HOME")
+
+case "${1-}" in
+	clean)
+		echo "dotfiles: 'clean' is disabled; it would act on your whole home directory." >&2
+		exit 1
+		;;
+	rm)
+		# Untrack only; never delete the file from $HOME.
+		shift
+		exec "${cfg[@]}" rm --cached "$@"
+		;;
+	config)
+		# Config changes stay in the dotfiles repo, never in ~/.gitconfig.
+		shift
+		exec "${cfg[@]}" config --local "$@"
+		;;
+esac
+
+exec "${cfg[@]}" "$@"
